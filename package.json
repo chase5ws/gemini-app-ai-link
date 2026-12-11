@@ -1,0 +1,27 @@
+{
+  "name": "gemini-ctl",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Control the Gemini Mac app from the command line and over MCP",
+  "type": "module",
+  "os": [
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "gemini-ctl": "scripts/gemini-ctl.mjs",
+    "gemini-ctl-mcp": "scripts/mcp.mjs"
+  },
+  "files": [
+    "scripts"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}
