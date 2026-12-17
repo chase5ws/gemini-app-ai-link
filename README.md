@@ -1,5 +1,7 @@
 # Gemini App AI Link
 
+<p align="center"><img src="assets/brand/logo.png" width="128" alt="Gemini App AI Link logo"></p>
+
 gemini-ctl
 
 Started: 2026-12
