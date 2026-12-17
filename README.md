@@ -2,19 +2,220 @@
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.png"><img src="assets/brand/logo.png" width="128" alt="Gemini App AI Link logo"></picture></p>
 
-gemini-ctl
+gemini-ctl：用命令列與 MCP 在背景操作 Gemini Mac app · gemini-ctl: control the Gemini Mac app from the command line and over MCP
 
-Started: 2026-12
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=nodedotjs&logoColor=white) ![Swift](https://img.shields.io/badge/Swift-AXUIElement-F05138?logo=swift&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-SDK%201.32-000000) ![macOS](https://img.shields.io/badge/deploy-macOS%20npm%20link-999999?logo=apple&logoColor=white)
 
-Control the Gemini Mac app from the command line and over MCP.
+介紹簡報 / Slides: https://chase5ws.com/os/slides/gemini-app-ai-link/ · 作者網站 / Author: https://chase5ws.com
 
-用 macOS 輔助使用（AXUIElement）在背景操作 Gemini Mac app：不用滑鼠座標、不送全域按鍵。非 Google 官方工具。
+> 非 Google 官方工具。/ Not an official Google tool.
 
-## 安裝
+## 1. 概覽 / Overview
 
-需要：macOS、Node.js 18 以上、Xcode Command Line Tools（`xcode-select --install`）、已登入的 Gemini Mac app、兩個螢幕。
+想讓腳本或 AI 代理使用 Gemini Mac app（例如交給它一段問題、切換模型、讀用量）時，常見做法是模擬滑鼠座標或全域按鍵，會搶走使用者的游標與鍵盤，視窗一動就失效。
 
-在這個專案資料夾執行：
+Letting scripts or AI agents drive the Gemini Mac app (send a prompt, switch models, read usage) usually means simulating mouse coordinates or global keystrokes, which steals the user's pointer and keyboard and breaks as soon as a window moves.
+
+gemini-ctl 改用 macOS 輔助使用 API（`AXUIElement`）：一支小型 Swift helper 讀取 app 的介面樹並對元素執行 press、set value、選單等動作；Node.js CLI 與 MCP stdio 伺服器在上面實作「開新對話、切模式、切模型、送訊息並讀回覆、開啟對話、讀用量」。不用座標、不送全域按鍵，Gemini 視窗放在副螢幕即可在背景操作。
+
+gemini-ctl uses the macOS Accessibility API (`AXUIElement`) instead: a small Swift helper reads the app's UI tree and performs press, set-value and menu actions on elements; a Node.js CLI and an MCP stdio server build “new chat, mode, model, ask and read reply, open conversation, read quota” on top. No coordinates and no global keystrokes; the Gemini window sits on the second screen and is driven in the background.
+
+使用者是想把 Gemini app 接進自己工作流程或 MCP 用戶端（如 Claude）的開發者。開始時間：2026-12。
+
+Users are developers who want the Gemini app inside their own workflow or an MCP client. Started: 2026-12.
+
+## 2. 功能 / Features
+
+- **狀態查詢 / Status** — 視窗標題、是否在副螢幕、前景 app、模式、模型、是否正在產生回覆、輸入框有無草稿；不改變任何東西。/ Window, screen, front app, mode, model, busy and draft; read-only.
+- **副螢幕放置 / Place** — 視窗不在第二個螢幕時才移過去，並以移動後的位置確認。/ Moves the window to the second screen only when needed.
+- **開新對話 / New chat** — 按「新對話」並等待新對話畫面出現。/ Presses “新對話” and waits for the fresh composer.
+- **模式切換 / Mode** — `chat`／`task`（對話／任務），以按鈕選取狀態確認；只有新對話能切。/ Chat or task mode, verified by selection state.
+- **模型切換 / Model** — `next`、`prev`（經「編輯」選單）或名稱（唯一比對，名稱例：Hydrogen、Neon、Carbon、自動）。/ Next, previous or by unique name.
+- **送出並讀回覆 / Ask** — 寫入輸入框後先比對內容一致才按送出，輪詢到回覆不再變動才回傳；保留換行。/ Verifies the written text before sending and returns the reply once it stabilises.
+- **開啟對話 / Open** — 依名稱（或唯一開頭）在側欄或「對話」選單中開啟，以視窗標題確認。/ Opens by name from the sidebar or menu.
+- **讀取用量 / Quota** — 開設定視窗的「用量限制」頁，解析 5 小時與每週用量百分比與重設時間；必須明確允許 Gemini 跳到前景。/ Reads 5-hour and weekly usage; requires explicit permission to focus the app.
+- **MCP 伺服器 / MCP server** — 8 個工具，參數以 zod 驗證，給 MCP 用戶端呼叫。/ Eight tools with zod-validated inputs.
+- **安全防護 / Safeguards** — 單一操作鎖、忙碌或有草稿時不動、不代按「允許」類確認鈕。/ Single-operation lock, hands off when busy or drafting, never clicks permission prompts.
+
+### 截圖 / Screenshots
+
+目前沒有截圖。/ No screenshots yet.
+
+## 3. 系統架構 / System Architecture
+
+```mermaid
+flowchart LR
+    DEV["使用者 / 腳本<br/>user or script"]
+    AI["MCP 用戶端<br/>MCP client"]
+
+    subgraph MAC["使用者 Mac / User's Mac"]
+        CLI["gemini-ctl<br/>scripts/gemini-ctl.mjs"]
+        MCP["gemini-ctl-mcp<br/>scripts/mcp.mjs<br/>McpServer + zod"]
+        CTL["createCtl()<br/>狀態判讀・重試・等待<br/>state, waits, checks"]
+        LOCK[("鎖檔 / lock file<br/>~/.local/state/gemini-ctl.lock")]
+        BUILD["buildHelper()<br/>xcrun swiftc -O"]
+        BIN[("helper 執行檔<br/>~/Library/Caches/gemini-ctl/")]
+        HELPER["Swift helper<br/>scripts/gemini-ctl.swift"]
+        AX["macOS 輔助使用 API<br/>AXUIElement"]
+        APP["Gemini Mac app<br/>com.google.GeminiMacOS<br/>副螢幕 / second screen"]
+    end
+
+    DEV -->|"argv / stdout"| CLI
+    AI -->|"MCP stdio JSON-RPC"| MCP
+    CLI --> CTL
+    MCP --> CTL
+    CLI -->|"file I/O wx"| LOCK
+    MCP -->|"file I/O wx"| LOCK
+    CTL -->|"首次編譯 / first run"| BUILD
+    BUILD -->|"file I/O"| BIN
+    CTL -->|"execFileSync JSON argv"| HELPER
+    HELPER -->|"JSON stdout"| CTL
+    HELPER --> AX
+    AX -->|"AXPress, set value, menu"| APP
+```
+
+| 元件 / Component | 職責 / Responsibility | 技術 / Tech |
+|---|---|---|
+| `scripts/gemini-ctl.mjs` | CLI 入口 `main()`、`createCtl()` 業務邏輯、`withLock()`、`buildHelper()` / CLI, control logic, lock, helper build | Node.js ESM |
+| `scripts/mcp.mjs` | MCP stdio 伺服器，8 個工具共用同一個鎖與 `createCtl()` / MCP server | `@modelcontextprotocol/sdk`、zod |
+| `scripts/usage.mjs` | 解析用量頁文字：百分比與中英文重設時間 / Usage text parser | Node.js |
+| `scripts/gemini-ctl.swift` | 每次呼叫執行一個 `op`：`info`、`tree`、`press`、`selectRow`、`set`、`position`、`menu`、`menuList`；以 JSON 回傳 / One AX operation per call | Swift、ApplicationServices、AppKit |
+| 鎖檔 / Lock file | CLI 與 MCP 共用，同時只允許一個操作；過期鎖（程序已結束）會清掉 / Shared single-operation lock | `fs.writeFileSync(..., { flag: "wx" })` |
+| helper 快取 / Helper cache | 以 Swift 原始碼 SHA-256 前 12 碼命名，原始碼改了才重編 / Rebuilt only when the source changes | `xcrun swiftc -O` |
+
+## 4. 主要流程 / Workflow
+
+最核心的流程：`gemini-ctl ask "<文字>"`（MCP 的 `ask` 工具相同）。
+
+The core flow: `gemini-ctl ask "<text>"` (the MCP `ask` tool is identical).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 使用者 / User
+    participant CLI as gemini-ctl
+    participant L as 鎖檔 / lock
+    participant H as Swift helper
+    participant G as Gemini app
+    U->>CLI: ask "文字" --timeout 180
+    CLI->>L: 建立鎖檔（已有存活程序 → 結束碼 3）
+    CLI->>H: op info
+    H-->>CLI: screens, windows, front
+    opt 視窗不在副螢幕 / not on second screen
+        CLI->>H: op position
+    end
+    CLI->>H: op tree
+    H-->>CLI: 介面節點 / UI nodes
+    CLI->>CLI: 忙碌或有草稿 → 結束碼 3
+    CLI->>H: op set AXTextArea = 文字
+    H->>G: 設定輸入框值 / set value
+    CLI->>CLI: 讀回值不同 → 清空，不送出
+    CLI->>H: op press send_button
+    H->>G: AXPress
+    loop 每秒輪詢至逾時 / poll each second
+        CLI->>H: op tree
+        H-->>CLI: 節點 / nodes
+        CLI->>CLI: 不忙碌且回覆連續兩次相同？/ not busy and reply stable?
+    end
+    CLI-->>U: 回覆印到 stdout / reply on stdout
+    CLI->>L: 移除鎖檔 / release lock
+```
+
+1. 回覆的定位方式：找到內容等於這次提示的 `AXHeading`，取它之後到下一個 `copy-button` 之間的文字節點，排除「顯示思路」等按鈕文字。/ The reply is the text between this prompt's heading and the next copy button.
+2. 送出後若逾時，訊息可能已送出；錯誤訊息會提醒「請勿直接重送」。許多 MCP 用戶端的請求逾時比 180 秒短。/ After a timeout the message may already be sent; check the app before resending.
+3. 結束碼 / Exit codes：`1` 參數錯誤、`2` 操作失敗、`3` app 忙碌／有草稿／另一個操作進行中、`4` 條件不符、`5` 等待逾時。/ 1 usage, 2 failure, 3 busy or locked, 4 precondition, 5 timeout.
+
+## 5. 資料模型與介面 / Data Model & Interfaces
+
+### CLI 子命令 / CLI commands
+
+| 指令 / Command | 作用 / Action |
+|---|---|
+| `gemini-ctl status` | 視窗、副螢幕、前景 app、模式、模型、忙碌、草稿（JSON）/ State as JSON |
+| `gemini-ctl place` | 視窗移到副螢幕 / Move to second screen |
+| `gemini-ctl new` | 開新對話 / New conversation |
+| `gemini-ctl mode chat\|task` | 切換對話／任務（只有新對話能切）/ Switch mode |
+| `gemini-ctl model next\|prev\|<名稱>` | 切換模型 / Switch model |
+| `gemini-ctl ask <文字> [--timeout 秒]` | 送到目前對話，回覆印到 stdout（預設 180 秒）/ Send and print reply |
+| `gemini-ctl open <對話名>` | 開啟側欄或「對話」選單裡的對話 / Open conversation |
+| `gemini-ctl quota --allow-focus` | 讀 5 小時／每週用量；Gemini 會跳到前景，之後不會自動還原 / Read usage; focuses Gemini |
+
+### MCP 工具 / MCP tools
+
+伺服器名稱 `gemini-ctl`，傳輸為 stdio。/ Server name `gemini-ctl`, stdio transport.
+
+| 工具 / Tool | 參數 / Parameters | 回傳 / Returns |
+|---|---|---|
+| `status` | 無 / none | 狀態 JSON / state JSON |
+| `place` | 無 / none | 視窗位置 JSON / window JSON |
+| `new` | 無 / none | 「已開新對話」 |
+| `mode` | `mode`: `chat` \| `task` | 「模式：…」 |
+| `model` | `model`: `next`、`prev` 或名稱 / or a name | 「模型：…」 |
+| `ask` | `text`；`timeout_seconds`（1–600，預設 180）| 回覆文字 / reply text |
+| `open` | `name` | 對話標題 / conversation title |
+| `quota` | `allow_focus`（預設 `false`，不是 `true` 就什麼都不做）| `[{name, used, resets_at}]` |
+
+錯誤以 `isError: true` 與訊息文字回傳。/ Errors return `isError: true` with a message.
+
+### helper 協定 / Helper protocol
+
+Node 以單一 JSON 參數呼叫 helper，helper 從 stdout 回一個 JSON 物件；失敗時為 `{ "error": "<code>", "message": "…" }`（例如 `not_trusted`、`not_running`、`no_window`、`press_failed`、`disabled`、`bad_request`）。
+
+Node calls the helper with one JSON argument and reads one JSON object from stdout; failures look like `{ "error": "<code>", "message": "…" }`.
+
+| `op` | 用途 / Purpose |
+|---|---|
+| `info` | 前景 app、螢幕清單、視窗清單 / front app, screens, windows |
+| `tree` | 視窗的介面節點（深度、role、id、title、desc、help、value、selected）/ UI nodes |
+| `press` | 依 `match`（role、id、name、help、value、subrole）找到元素並 AXPress / press element |
+| `set` | 設定元素值並回傳實際值 / set value |
+| `selectRow` | 在設定視窗選取列 / select a row |
+| `position` | 移動視窗 / move window |
+| `menu`、`menuList` | 執行或列出選單項目 / run or list menu items |
+
+### 用量資料 / Quota shape
+
+```json
+[{ "name": "5 小時", "used": 42, "resets_at": 1766000000 },
+ { "name": "每週", "used": 10, "resets_at": 1766400000 }]
+```
+
+`resets_at` 為 Unix 秒，由「下午 3:20」「明天 9:00」「2 小時 5 分鐘後」等文字推算。/ `resets_at` is Unix seconds parsed from relative or clock text. 上例數值為示意。/ Values above are illustrative.
+
+## 6. 技術棧 / Tech Stack
+
+| 層 / Layer | 技術 / Technology | 選用原因 / Why |
+|---|---|---|
+| 執行環境 / Runtime | Node.js ≥ 18（ESM）| `node:test` 內建、MCP SDK 官方支援 / Built-in test runner, official MCP SDK |
+| MCP | `@modelcontextprotocol/sdk` ^1.32.2 | `McpServer` + `StdioServerTransport` |
+| 參數驗證 / Validation | zod ^4.6.7 | 工具輸入的型別與範圍 / Tool input schemas |
+| 介面自動化 / UI automation | Swift + `AXUIElement`（ApplicationServices）| 直接操作元素，不用座標與全域按鍵 / Element-level control without coordinates |
+| 編譯 / Build | `xcrun swiftc -O`（Xcode Command Line Tools）| 首次執行時就地編譯，無需另外發佈二進位檔 / Compiled on first run |
+| 測試 / Tests | `node --test` | 零額外依賴 / No extra dependencies |
+
+## 7. 目錄結構 / Directory Layout
+
+```text
+.
+├── package.json              # bin：gemini-ctl、gemini-ctl-mcp；僅限 darwin / bins, macOS only
+├── package-lock.json
+├── scripts/
+│   ├── gemini-ctl.mjs        # CLI、createCtl、鎖、helper 編譯 / CLI and control logic
+│   ├── gemini-ctl.swift      # AX helper（每次一個 op）/ accessibility helper
+│   ├── mcp.mjs               # MCP stdio 伺服器 / MCP server
+│   └── usage.mjs             # 用量頁解析 / usage parser
+├── test/
+│   ├── gemini-ctl.test.js    # 控制邏輯（假 run 函式）/ control logic with fake runner
+│   ├── mcp.test.js           # MCP 伺服器與 CLI 符號連結 / MCP server and bin symlink
+│   ├── usage.test.js         # 用量解析 / usage parser
+│   └── fake-helper.mjs       # 唯讀假 helper / read-only fake helper
+├── assets/brand/             # Logo
+└── .github/workflows/readme-ver.yml   # README 標題版本號 / README version
+```
+
+## 8. 安裝與執行 / Setup & Run
+
+前置需求 / Prerequisites：macOS、Node.js 18 以上、Xcode Command Line Tools（`xcode-select --install`）、已登入的 Gemini Mac app、兩個螢幕。
 
 ```sh
 npm install
@@ -24,60 +225,94 @@ gemini-ctl status
 
 第一次執行會用 `xcrun swiftc` 把 `scripts/gemini-ctl.swift` 編成執行檔，放在 `~/Library/Caches/gemini-ctl/`。
 
-## 輔助使用權限
+On first run `xcrun swiftc` compiles `scripts/gemini-ctl.swift` into `~/Library/Caches/gemini-ctl/`.
 
-權限要**你自己授予**：系統設定 → 隱私權與安全性 → 輔助使用，打開執行這支指令的程式（終端機，或啟動 MCP 伺服器的那個 app）。本工具不會代按，也不會改系統設定。
+### 輔助使用權限 / Accessibility permission
 
-拿到這個權限的程式可以操作電腦上的其他 app，只授予你信任的程式。
+權限要**你自己授予**：系統設定 → 隱私權與安全性 → 輔助使用，打開執行這支指令的程式（終端機，或啟動 MCP 伺服器的那個 app）。本工具不會代按，也不會改系統設定。拿到這個權限的程式可以操作電腦上的其他 app，只授予你信任的程式。
 
-## 子命令
+**You grant it yourself** in System Settings → Privacy & Security → Accessibility for the program that runs the command (Terminal, or the app hosting the MCP server). The tool never clicks it for you or changes system settings. A program with this permission can control other apps, so grant it only to programs you trust.
 
-| 指令 | 作用 |
-|---|---|
-| `gemini-ctl status` | 視窗、是否在副螢幕、前景 app、模式、模型、是否忙碌、有無草稿 |
-| `gemini-ctl place` | 視窗移到副螢幕 |
-| `gemini-ctl new` | 開新對話 |
-| `gemini-ctl mode chat\|task` | 切換對話／任務（只有新對話能切） |
-| `gemini-ctl model next\|prev\|<名稱>` | 切換模型 |
-| `gemini-ctl ask <文字> [--timeout 秒]` | 送到目前對話，回覆印到 stdout（預設等 180 秒） |
-| `gemini-ctl open <對話名>` | 開啟側欄或「對話」選單裡的對話 |
-| `gemini-ctl quota --allow-focus` | 讀 5 小時／每週用量；**Gemini 會跳到前景**，之後不會自動還原 |
-
-結束碼：`1` 參數錯誤、`2` 操作失敗、`3` app 忙碌／有草稿／另一個操作進行中、`4` 條件不符、`5` 等待逾時。
-
-## MCP 伺服器
-
-stdio 伺服器，指令是 `gemini-ctl-mcp`。用戶端設定範例：
+### MCP 用戶端設定 / MCP client config
 
 ```json
 { "mcpServers": { "gemini-ctl": { "command": "gemini-ctl-mcp" } } }
 ```
 
-| 工具 | 參數 |
-|---|---|
-| `status`、`place`、`new` | 無 |
-| `mode` | `mode`: `chat` 或 `task` |
-| `model` | `model`: `next`、`prev` 或模型名稱 |
-| `ask` | `text`；`timeout_seconds`（1–600，預設 180） |
-| `open` | `name` |
-| `quota` | `allow_focus`（預設 `false`，不是 `true` 就什麼都不做） |
+### 環境變數 / Environment variables
 
-許多 MCP 用戶端的請求逾時比 180 秒短。逾時時訊息可能已經送出，先用 app 確認，不要直接重送。
+| 變數 / Variable | 必填 / Required | 說明 / Description |
+|---|---|---|
+| `GEMINI_CTL_HELPER` | 否 / No | 指定 helper 執行檔路徑，略過編譯（測試用假 helper）/ Helper path, skips the build |
+| `GEMINI_CTL_CACHE` | 否 / No | helper 編譯輸出目錄，預設 `~/Library/Caches/gemini-ctl` / Build cache directory |
+| `GEMINI_CTL_LOCK` | 否 / No | 鎖檔路徑，預設 `~/.local/state/gemini-ctl.lock` / Lock file path |
+| `FAKE_HELPER_LOG` | 否 / No | 僅測試：假 helper 把收到的 `op` 記到此檔 / Test only: fake helper op log |
 
-## 限制
+不需要任何 API 金鑰或 Google 帳號憑證；使用的是已登入的 Gemini app。/ No API keys or credentials; it uses the signed-in app.
 
-- 只允許一個操作：CLI 與 MCP 共用鎖檔 `~/.local/state/gemini-ctl.lock`，第二個操作直接失敗、不排隊。鎖只擋本工具，擋不住使用者或其他自動化同時操作 app。
-- 不代按「允許」之類的確認鈕，也不新增資料夾授權。app 跳出確認時要你自己處理，`ask` 會等到逾時。
-- 需要副螢幕。除了 `status` 與 `quota`，操作 app 的指令會先把視窗移到副螢幕。
-- app 正在產生回覆時不動它；`new`、`mode`、`ask`、`open` 遇到輸入框有草稿也不動它。
-- 依賴 Gemini app 目前的介面結構與繁體中文介面文字（選單、「新對話」、「用量限制」等）。app 改版或換語言可能失效。
-- `ask` 讀回的是畫面上的文字，段落空行可能不見；圖片、檔案等非文字內容讀不到。
-- 第一次編譯與每次呼叫 helper 時，MCP 伺服器會暫時無法回應其他請求。
-
-## 測試
+## 9. 測試 / Testing
 
 ```sh
-npm test
+npm test        # node --test test/*.test.js
 ```
 
-測試用假的 app 與假 helper（`GEMINI_CTL_HELPER`），不碰真的 Gemini app。
+共 16 個測試，用假的 app 節點與假 helper（`GEMINI_CTL_HELPER` 指向 `test/fake-helper.mjs`，唯讀），不碰真的 Gemini app。`test/mcp.test.js` 需要先 `npm install`（MCP SDK）。
+
+16 tests using fake UI nodes and a read-only fake helper, never touching the real app. `test/mcp.test.js` needs `npm install` first for the MCP SDK.
+
+| 檔案 / File | 測試數 / Tests | 涵蓋 / Covers |
+|---|---|---|
+| `gemini-ctl.test.js` | 11 | ask 寫入與送出、忙碌／草稿／單螢幕不送、內容不符清掉、place、mode、quota 預設不開、回覆判讀、模型清單、對話比對、鎖檔、參數解析 / control logic |
+| `mcp.test.js` | 4 | 列出 8 個工具、quota 預設不碰 app、同時只允許一個操作、經 bin 符號連結執行 CLI / MCP server |
+| `usage.test.js` | 1 | 5 小時與每週用量解析 / usage parsing |
+
+## 10. 部署與 CI/CD / Deployment & CI/CD
+
+本機工具：以 `npm link` 安裝兩個指令到 PATH，helper 在使用者的 Mac 上首次執行時編譯。`package.json` 為 `private: true`，不發佈到 npm。GitHub Actions 只負責 README 版本號，不跑測試；測試在本機以 `npm test` 執行。
+
+A local tool: `npm link` puts both commands on PATH and the helper compiles on the user's Mac on first run. The package is `private: true` and not published to npm. GitHub Actions only maintains the README version; tests run locally with `npm test`.
+
+```mermaid
+flowchart LR
+    DEV["開發者 / Developer"] -->|"npm test"| T["node --test<br/>16 tests"]
+    DEV -->|"git push"| GH["GitHub 預設分支<br/>default branch"]
+    GH --> RV["Actions: README version<br/>readme-ver.yml<br/>更新標題 ver N"]
+    RV -->|"commit [skip ci]"| GH
+    GH -->|"git clone"| MAC["使用者 Mac / User's Mac"]
+    MAC -->|"npm install + npm link"| BIN["gemini-ctl<br/>gemini-ctl-mcp"]
+    BIN -->|"首次執行 xcrun swiftc"| HELPER["helper 執行檔<br/>~/Library/Caches/gemini-ctl/"]
+```
+
+| Workflow | 觸發 / Trigger | 做什麼 / What it does |
+|---|---|---|
+| `README version`（`.github/workflows/readme-ver.yml`）| push 到預設分支（略過 bot 自己的提交）/ push to the default branch | 計算非 bot 的 commit 數 N，把 README 標題改成 `· ver N` 並推回（`[skip ci]`）/ Writes `· ver N` into the README title |
+
+## 11. 安全與限制 / Security & Limitations
+
+**安全 / Security**
+
+- 輔助使用權限由使用者自己授予；工具不代按、不改系統設定。/ The user grants accessibility access; the tool never does.
+- 不代按「允許」之類的確認鈕，也不新增資料夾授權；app 跳出確認時要使用者自己處理，`ask` 會等到逾時。/ Never clicks permission or Allow prompts.
+- `ask` 會送出真實內容；寫入值與原文不符時清空、不送出。/ Sends real content, but only after verifying the text.
+- `quota` 預設不執行，必須明確加 `--allow-focus` 或 `allow_focus: true`。/ Quota is opt-in because it focuses the app.
+- 沒有網路請求、沒有金鑰；helper 只操作 bundle id `com.google.GeminiMacOS`（或名為 Gemini 的一般 app）。/ No network calls or secrets; only targets the Gemini app.
+
+**已知限制 / Known limitations**
+
+- 只允許一個操作：CLI 與 MCP 共用鎖檔，第二個操作直接失敗、不排隊。鎖只擋本工具，擋不住使用者或其他自動化同時操作 app。/ One operation at a time; the lock only covers this tool.
+- 需要副螢幕。除了 `status` 與 `quota`，操作 app 的指令會先把視窗移到副螢幕。/ Requires a second screen.
+- app 正在產生回覆時不動它；`new`、`mode`、`ask`、`open` 遇到輸入框有草稿也不動它。/ Hands off while busy or with a draft.
+- 依賴 Gemini app 目前的介面結構與繁體中文介面文字（選單、「新對話」、「用量限制」等）；app 改版或換語言可能失效。/ Depends on the current UI and Traditional Chinese labels.
+- `ask` 讀回的是畫面上的文字，段落空行可能不見；圖片、檔案等非文字內容讀不到。/ Text only; blank lines may be lost.
+- 第一次編譯與每次呼叫 helper 時，MCP 伺服器會暫時無法回應其他請求（同步 `execFileSync`）。/ The MCP server blocks during helper calls.
+- `quota` 會讓 Gemini 跳到前景，之後不會自動還原。/ Quota leaves Gemini in front.
+
+## 12. 版本、作者與授權 / Versioning, Author & License
+
+每次推送到預設分支即為新版本，標題的 ver N = 人為 commit 數 / Every push to the default branch is a new version; ver N in the title counts human commits.
+
+套件版本 / Package version：`0.1.0`（`package.json`）。
+
+作者 / Author: Chase Tseng · https://chase5ws.com · GitHub @chase5ws
+
+授權 / License: All rights reserved / 保留所有權利。Gemini 為 Google 的商標；本專案與 Google 無關。/ Gemini is a Google trademark; this project is not affiliated with Google.
