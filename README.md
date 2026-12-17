@@ -1,4 +1,8 @@
-# gemini-ctl
+# Gemini App AI Link
+
+gemini-ctl
+
+Started: 2026-12
 
 Control the Gemini Mac app from the command line and over MCP.
 
