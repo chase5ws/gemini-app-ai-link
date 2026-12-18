@@ -123,7 +123,8 @@ sequenceDiagram
 
 1. 回覆的定位方式：找到內容等於這次提示的 `AXHeading`，取它之後到下一個 `copy-button` 之間的文字節點，排除「顯示思路」等按鈕文字。/ The reply is the text between this prompt's heading and the next copy button.
 2. 送出後若逾時，訊息可能已送出；錯誤訊息會提醒「請勿直接重送」。許多 MCP 用戶端的請求逾時比 180 秒短。/ After a timeout the message may already be sent; check the app before resending.
-3. 結束碼 / Exit codes：`1` 參數錯誤、`2` 操作失敗、`3` app 忙碌／有草稿／另一個操作進行中、`4` 條件不符、`5` 等待逾時。/ 1 usage, 2 failure, 3 busy or locked, 4 precondition, 5 timeout.
+3. 時間上限 / Time limits：helper 編譯 180 秒、每次 helper 呼叫 60 秒（stdout 上限 32 MB）、一般狀態等待（新對話、切模式等）6 秒每 300 毫秒輪詢、回覆等待預設 180 秒每 1 秒輪詢。/ Helper build 180 s, each helper call 60 s (32 MB stdout cap), state waits 6 s polled every 300 ms, reply wait 180 s polled every second.
+4. 結束碼 / Exit codes：`1` 參數錯誤、`2` 操作失敗、`3` app 忙碌／有草稿／另一個操作進行中、`4` 條件不符、`5` 等待逾時。/ 1 usage, 2 failure, 3 busy or locked, 4 precondition, 5 timeout.
 
 ## 5. 資料模型與介面 / Data Model & Interfaces
 
@@ -307,7 +308,57 @@ flowchart LR
 - 第一次編譯與每次呼叫 helper 時，MCP 伺服器會暫時無法回應其他請求（同步 `execFileSync`）。/ The MCP server blocks during helper calls.
 - `quota` 會讓 Gemini 跳到前景，之後不會自動還原。/ Quota leaves Gemini in front.
 
-## 12. 版本、作者與授權 / Versioning, Author & License
+## 12. 開發方法與歷程 / Development Method & History
+
+### 開發方法 / Method
+
+- **從既有工具抽出 / Extracted from an existing tool**：`gemini-ctl.mjs`、`gemini-ctl.swift` 與其測試原本在作者另一個自動化 repo 內，2026-12-11 以單一 commit（`5923a13`）搬來做成獨立專案，並同時加上 `package.json` 的 bin、MCP 伺服器與 README。來源 repo 被規定為唯讀。/ The CLI, Swift helper and tests lived in the author's other automation repo and were moved here in one commit on 2026-12-11, gaining bins, the MCP server and a README; the source repo was treated as read-only.
+- **AI 協作開發 / AI-assisted development**：該 commit 的訊息就是交給 Claude 的需求，與 Claude 共同署名，並逐條列出限制：quota 等會搶前景的動作預設不做、不代按「允許」、同時只允許一個操作、不放個人資料或 token、實機只准跑 `status`。/ That commit message is the brief given to Claude (co-authored) and lists the constraints: focus-stealing actions opt-in, never click Allow, one operation at a time, no personal data or tokens, only `status` against the real app.
+- **測試 / Testing**：`node --test` 在本機執行，16 個測試全部透過可注入的 `run`／`sleep`／`now` 與唯讀假 helper，不碰真的 app；搬移時把測試中的範例對話名換成中性字串，斷言不變（commit 中的 `TEST_CHANGE` 紀錄）。沒有 CI 測試。/ 16 local `node --test` tests use injectable `run`, `sleep`, `now` and a read-only fake helper; sample conversation names were neutralised during the move with assertions unchanged. No CI tests.
+- **分支與版本 / Branching and versioning**：單一 `main` 分支，沒有 PR；`readme-ver.yml` 把人為 commit 數寫進標題，套件版本固定 `0.1.0`。/ Single `main` branch; `readme-ver.yml` numbers the title; the package stays at `0.1.0`.
+
+### 時間軸 / Timeline
+
+```mermaid
+timeline
+    title Gemini App AI Link 開發歷程 / History
+    2026-12-11 : 建立 repo : 搬入 gemini-ctl CLI 與 Swift helper : 新增 MCP stdio 伺服器與 8 個工具 : 16 個 node test 測試
+    2026-12-17 : 更名 Gemini App AI Link : Logo 與 ver N 標題 : README 統一規格
+    2026-12-18 : Logo 改為專案圖形加小 CT 簽名
+```
+
+### 關鍵決策 / Key Decisions
+
+| 日期 / Date | 決策 / Decision | 原因 / Why | 影響 / Impact |
+|---|---|---|---|
+| 2026-12-11 | 以 macOS 輔助使用 API（`AXUIElement`）操作元素，不用座標或全域按鍵（`scripts/gemini-ctl.swift`）/ Element-level Accessibility API instead of coordinates or global keys | README：座標與全域按鍵會搶走游標與鍵盤，視窗一動就失效 / Coordinates and global keys steal input and break when windows move | Gemini 可在副螢幕背景操作；代價是依賴 app 目前的介面文字 / Background control on the second screen, tied to current UI labels |
+| 2026-12-11 | 從原 repo 抽出成獨立專案，`package.json` 提供 `gemini-ctl` 與 `gemini-ctl-mcp` 兩個 bin（`5923a13`）/ Extracted into a standalone package with two bins | commit 需求：做成獨立專案 / Stated in the commit brief | 可單獨 `npm link` 安裝並接進 MCP 用戶端 / Installable on its own and usable from MCP clients |
+| 2026-12-11 | MCP 伺服器用官方 `@modelcontextprotocol/sdk`，參數以 zod 驗證（`scripts/mcp.mjs`）/ Official MCP SDK with zod schemas | commit 需求指定官方 SDK / Specified in the brief | 工具輸入有型別與範圍限制，例如 `timeout_seconds` 1–600 / Typed, bounded tool inputs |
+| 2026-12-11 | `quota` 與任何會讓 app 跳到前景的動作預設不做，需 `--allow-focus`／`allow_focus: true` / Focus-stealing actions are opt-in | commit 需求：搶前景的動作要明確參數 / The brief required explicit opt-in | MCP 用戶端不會意外打斷使用者正在用的 app / Clients cannot interrupt the user by accident |
+| 2026-12-11 | CLI 與 MCP 共用一個 `wx` 鎖檔，第二個操作直接失敗不排隊 / One shared `wx` lock file; a second operation fails instead of queueing | commit 需求：同時只允許一個操作 / The brief required one operation at a time | 結束碼 3 表示忙碌或已有操作；過期鎖自動清除 / Exit code 3 when busy; stale locks are cleared |
+| 2026-12-11 | 不代按「允許」類確認鈕、不改系統設定，輔助使用權限由使用者自己授予 / Never click Allow prompts or change system settings | commit 需求：不代按允許 / The brief forbids clicking Allow | 遇到權限確認時 `ask` 等到逾時，由使用者處理 / `ask` waits for the user on permission prompts |
+| 2026-12-11 | Swift helper 不提交二進位檔，首次執行以 `xcrun swiftc -O` 編譯並以原始碼 SHA-256 命名快取 / No committed binary; compiled on first run and cached by source hash | 程式行為可觀察：原始碼改了才重編 / Observable: rebuilds only when the source changes | 使用者需安裝 Xcode Command Line Tools / Users need the Xcode Command Line Tools |
+
+## 13. 術語表 / Glossary
+
+| 術語 / Term | 說明 / Meaning |
+|---|---|
+| MCP（Model Context Protocol） | 讓 AI 用戶端呼叫外部工具的開放協定 / Open protocol for AI clients to call external tools |
+| stdio 傳輸 / transport | MCP 用戶端以子程序標準輸入輸出交換 JSON-RPC / JSON-RPC over a child process's stdin and stdout |
+| JSON-RPC | 以 JSON 表示請求與回應的遠端呼叫格式 / Remote-call format using JSON messages |
+| zod | TypeScript／JavaScript 的資料結構驗證庫 / Schema validation library for JS |
+| 輔助使用 API / Accessibility API（AX） | macOS 讓輔助程式讀取並操作其他 app 介面的 API / macOS API to inspect and drive other apps' UI |
+| `AXUIElement` | AX API 中代表單一介面元素的物件 / The AX object for one UI element |
+| `AXPress` | 對按鈕等元素執行「按下」的 AX 動作 / AX action that presses an element |
+| 輔助使用權限 / Accessibility permission | 系統設定中允許程式控制其他 app 的授權 / The system grant that lets a program control other apps |
+| bundle id | macOS app 的唯一識別碼，例如 `com.google.GeminiMacOS` / Unique macOS app identifier |
+| `xcrun swiftc` | 透過 Xcode 工具鏈呼叫 Swift 編譯器 / Invokes the Swift compiler from the Xcode toolchain |
+| `npm link` | 把套件的 bin 指令全域連結到 PATH / Links a package's bins onto PATH |
+| `wx` 旗標 / flag | 檔案不存在才建立，已存在就失敗，用來做鎖 / Create-if-absent file flag used as a lock |
+| `node --test` | Node.js 內建的測試執行器 / Node's built-in test runner |
+| 副螢幕 / Second screen | 第二個顯示器，本工具把 Gemini 視窗放在這裡 / The secondary display that hosts the Gemini window |
+
+## 14. 版本、作者與授權 / Versioning, Author & License
 
 每次推送到預設分支即為新版本，標題的 ver N = 人為 commit 數 / Every push to the default branch is a new version; ver N in the title counts human commits.
 
