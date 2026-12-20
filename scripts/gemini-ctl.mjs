@@ -383,6 +383,17 @@ export function withLock(fn, file = process.env.GEMINI_CTL_LOCK || path.join(os.
   return Promise.resolve().then(fn).finally(() => fs.rmSync(file, { force: true }));
 }
 
+export const actions = {
+  status: { needsArg: false, run: ({ ctl, out }) => out(JSON.stringify(ctl.status(), null, 2)) },
+  place: { needsArg: false, run: ({ ctl, out }) => { const w = ctl.place(); out(`副螢幕 x=${w.x} y=${w.y} ${w.w}x${w.h}`); } },
+  new: { needsArg: false, run: async ({ ctl, out }) => { await ctl.newChat(); out("已開新對話"); } },
+  mode: { needsArg: true, run: async ({ ctl, out, arg }) => { await ctl.mode(arg); out(`模式：${arg}`); } },
+  model: { needsArg: true, run: async ({ ctl, out, arg }) => out(`模型：${await ctl.model(arg)}`) },
+  ask: { needsArg: true, run: async ({ ctl, out, arg, seconds }) => out(await ctl.ask(arg, { timeoutMs: seconds * 1000 })) },
+  open: { needsArg: true, run: async ({ ctl, out, arg }) => out(`已開啟：${await ctl.open(arg)}`) },
+  quota: { needsArg: false, run: async ({ ctl, out, allowFocus }) => out(JSON.stringify(await ctl.quota({ allowFocus }))) },
+};
+
 export async function main(argv, { ctl = createCtl(), lock = withLock, out = (s) => process.stdout.write(`${s}\n`) } = {}) {
   const [cmd, ...rest] = argv;
   const flag = (name) => { const i = rest.indexOf(name); return i < 0 ? false : Boolean(rest.splice(i, 1)); };
@@ -390,18 +401,9 @@ export async function main(argv, { ctl = createCtl(), lock = withLock, out = (s)
   const seconds = Number(option("--timeout")) || 180;
   const allowFocus = flag("--allow-focus");
   const arg = rest.join(" ");
-  const actions = {
-    status: () => out(JSON.stringify(ctl.status(), null, 2)),
-    place: () => { const w = ctl.place(); out(`副螢幕 x=${w.x} y=${w.y} ${w.w}x${w.h}`); },
-    new: async () => { await ctl.newChat(); out("已開新對話"); },
-    mode: async () => { await ctl.mode(arg); out(`模式：${arg}`); },
-    model: async () => out(`模型：${await ctl.model(arg)}`),
-    ask: async () => out(await ctl.ask(arg, { timeoutMs: seconds * 1000 })),
-    open: async () => out(`已開啟：${await ctl.open(arg)}`),
-    quota: async () => out(JSON.stringify(await ctl.quota({ allowFocus }))),
-  };
-  if (!Object.hasOwn(actions, cmd) || (["mode", "model", "ask", "open"].includes(cmd) && !arg)) throw fail(1, USAGE);
-  await lock(actions[cmd]);
+  const action = Object.hasOwn(actions, cmd) ? actions[cmd] : null;
+  if (!action || (action.needsArg && !arg)) throw fail(1, USAGE);
+  await lock(() => action.run({ ctl, out, arg, seconds, allowFocus }));
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

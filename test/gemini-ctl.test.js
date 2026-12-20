@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createCtl, currentMode, main, modelChoices, pickConversation, pickModel, readReply, secondScreen, withLock } from "../scripts/gemini-ctl.mjs";
+import { actions, createCtl, currentMode, main, modelChoices, pickConversation, pickModel, readReply, secondScreen, USAGE, withLock } from "../scripts/gemini-ctl.mjs";
 
 const SCREENS = [{ x: 0, y: 30, w: 1920, h: 960 }, { x: 1920, y: 0, w: 1920, h: 1080 }];
 const CHOICES = ["自動、根據需求調整回覆", "全天候貼心協助、4 Hydrogen", "深入分析、4 Neon"];
@@ -142,4 +142,20 @@ test("main 解析參數，缺參數只回用法", async () => {
   assert.deepEqual(out, ["好"]);
   await assert.rejects(main(["ask"], deps), /用法/);
   await assert.rejects(main(["toString"], deps), /用法/);
+});
+
+test("actions 表：每個子命令都在用法裡，needsArg 的缺參數只回用法", async () => {
+  for (const [name, a] of Object.entries(actions)) {
+    assert.match(USAGE, new RegExp(`^  ${name}\\b`, "m"), name);
+    assert.equal(typeof a.run, "function", name);
+    assert.equal(typeof a.needsArg, "boolean", name);
+  }
+  assert.deepEqual(Object.keys(actions).filter((n) => actions[n].needsArg), ["mode", "model", "ask", "open"]);
+  const calls = [];
+  const ctl = { newChat: async () => calls.push("new"), mode: async (m) => calls.push(`mode:${m}`) };
+  const deps = { ctl, lock: (fn) => fn(), out: () => {} };
+  await main(["new"], deps);
+  await main(["mode", "task"], deps);
+  await assert.rejects(main(["mode"], deps), /用法/);
+  assert.deepEqual(calls, ["new", "mode:task"]);
 });
