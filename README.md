@@ -142,7 +142,6 @@ sequenceDiagram
 - 附檔時 Gemini 會閃到前面約 0.1 秒，程式馬上還原前景。/ Attaching files flashes Gemini for about 0.1 s.
 - 檔案與截圖會傳給 Google；金鑰類檔名會擋，內容不檢查。/ Files and screenshots go to Google; secret-looking names are refused.
 - 使用說明給 AI 看的版本在 `skills/gemini-app/SKILL.md`。/ Agent guide: `skills/gemini-app/SKILL.md`.
-- **這個 repo 是正本。** CrewDeck（`2026_crewdeck`）的 `vendor/gemini-app-ai-link/` 是抓回去的副本：先改這裡並推上去，再到 CrewDeck 執行 `node scripts/repos.mjs pull gemini-app-ai-link`。/ This repo is the source of truth; CrewDeck vendors a copy.
 
 ### CLI 子命令 / CLI commands
 
@@ -203,7 +202,7 @@ Node calls the helper with one JSON argument and reads one JSON object from stdo
 
 | 層 / Layer | 技術 / Technology | 選用原因 / Why |
 |---|---|---|
-| 執行環境 / Runtime | Node.js ≥ 18（ESM）| `node:test` 內建、MCP SDK 官方支援 / Built-in test runner, official MCP SDK |
+| 執行環境 / Runtime | Node.js ≥ 20（ESM）| `node:test` 內建、MCP SDK 官方支援 / Built-in test runner, official MCP SDK |
 | MCP | `@modelcontextprotocol/sdk` ^1.32.2 | `McpServer` + `StdioServerTransport` |
 | 參數驗證 / Validation | zod ^4.6.7 | 工具輸入的型別與範圍 / Tool input schemas |
 | 介面自動化 / UI automation | Swift + `AXUIElement`（ApplicationServices）| 直接操作元素，不用座標與全域按鍵 / Element-level control without coordinates |
@@ -214,25 +213,30 @@ Node calls the helper with one JSON argument and reads one JSON object from stdo
 
 ```text
 .
-├── package.json              # bin：gemini-ctl、gemini-ctl-mcp；僅限 darwin / bins, macOS only
+├── package.json              # bin：gemini-ctl、gemini-ctl-mcp、gapp、gemini-app-mcp；僅限 darwin / bins, macOS only
 ├── package-lock.json
 ├── scripts/
 │   ├── gemini-ctl.mjs        # CLI、createCtl、鎖、helper 編譯 / CLI and control logic
 │   ├── gemini-ctl.swift      # AX helper（每次一個 op）/ accessibility helper
-│   ├── mcp.mjs               # MCP stdio 伺服器 / MCP server
+│   ├── mcp.mjs               # MCP stdio 伺服器（低階 8 個工具）/ low-level MCP server
+│   ├── gapp.mjs              # gapp CLI：一行跑完、平行對話 / one-shot and parallel CLI
+│   ├── gemini-jobs.mjs       # gapp 與 gemini-app-mcp 共用的工作管理 / shared job runner
+│   ├── gemini-mcp.mjs        # gemini-app-mcp：給 AI 用的 MCP 伺服器 / agent-facing MCP server
 │   └── usage.mjs             # 用量頁解析 / usage parser
 ├── test/
 │   ├── gemini-ctl.test.js    # 控制邏輯（假 run 函式）/ control logic with fake runner
+│   ├── gemini-jobs.test.js   # gapp 工作管理 / gapp jobs
 │   ├── mcp.test.js           # MCP 伺服器與 CLI 符號連結 / MCP server and bin symlink
 │   ├── usage.test.js         # 用量解析 / usage parser
 │   └── fake-helper.mjs       # 唯讀假 helper / read-only fake helper
+├── skills/gemini-app/SKILL.md # 給 AI 代理的使用說明 / agent guide
 ├── assets/brand/             # Logo
 └── .github/workflows/readme-ver.yml   # README 標題版本號 / README version
 ```
 
 ## 8. 安裝與執行 / Setup & Run
 
-前置需求 / Prerequisites：macOS、Node.js 18 以上、Xcode Command Line Tools（`xcode-select --install`）、已登入的 Gemini Mac app、兩個螢幕。
+前置需求 / Prerequisites：macOS、Node.js 20 以上、Xcode Command Line Tools（`xcode-select --install`）、已登入的 Gemini Mac app、兩個螢幕。
 
 ```sh
 npm install
@@ -252,8 +256,16 @@ On first run `xcrun swiftc` compiles `scripts/gemini-ctl.swift` into `~/Library/
 
 ### MCP 用戶端設定 / MCP client config
 
+建議給 AI 用 `gemini-app-mcp`（平行、不搶前景）；`gemini-ctl-mcp` 是低階的 8 個工具。/ Use `gemini-app-mcp` for agents; `gemini-ctl-mcp` exposes the eight low-level tools.
+
 ```json
-{ "mcpServers": { "gemini-ctl": { "command": "gemini-ctl-mcp" } } }
+{ "mcpServers": { "gemini-app": { "command": "gemini-app-mcp" } } }
+```
+
+Claude Code：
+
+```sh
+claude mcp add gemini-app -- gemini-app-mcp
 ```
 
 ### 環境變數 / Environment variables
@@ -273,25 +285,26 @@ On first run `xcrun swiftc` compiles `scripts/gemini-ctl.swift` into `~/Library/
 npm test        # node --test test/*.test.js
 ```
 
-共 16 個測試，用假的 app 節點與假 helper（`GEMINI_CTL_HELPER` 指向 `test/fake-helper.mjs`，唯讀），不碰真的 Gemini app。`test/mcp.test.js` 需要先 `npm install`（MCP SDK）。
+共 29 個測試，用假的 app 節點與假 helper（`GEMINI_CTL_HELPER` 指向 `test/fake-helper.mjs`，唯讀），不碰真的 Gemini app。`test/mcp.test.js` 需要先 `npm install`（MCP SDK）。
 
-16 tests using fake UI nodes and a read-only fake helper, never touching the real app. `test/mcp.test.js` needs `npm install` first for the MCP SDK.
+29 tests using fake UI nodes and a read-only fake helper, never touching the real app. `test/mcp.test.js` needs `npm install` first for the MCP SDK.
 
 | 檔案 / File | 測試數 / Tests | 涵蓋 / Covers |
 |---|---|---|
-| `gemini-ctl.test.js` | 11 | ask 寫入與送出、忙碌／草稿／單螢幕不送、內容不符清掉、place、mode、quota 預設不開、回覆判讀、模型清單、對話比對、鎖檔、參數解析 / control logic |
+| `gemini-ctl.test.js` | 12 | ask 寫入與送出、忙碌／草稿／單螢幕不送、內容不符清掉、place、mode、quota 預設不開、回覆判讀、模型清單、對話比對、鎖檔、參數解析 / control logic |
 | `mcp.test.js` | 4 | 列出 8 個工具、quota 預設不碰 app、同時只允許一個操作、經 bin 符號連結執行 CLI / MCP server |
 | `usage.test.js` | 1 | 5 小時與每週用量解析 / usage parsing |
+| `gemini-jobs.test.js` | 12 | `gapp` 平行工作、附檔、金鑰檔名擋下、刪除對話 / parallel jobs, files, secret-name guard, delete |
 
 ## 10. 部署與 CI/CD / Deployment & CI/CD
 
-本機工具：以 `npm link` 安裝兩個指令到 PATH，helper 在使用者的 Mac 上首次執行時編譯。`package.json` 為 `private: true`，不發佈到 npm。GitHub Actions 只負責 README 版本號，不跑測試；測試在本機以 `npm test` 執行。
+本機工具：以 `npm link` 安裝四個指令（`gemini-ctl`、`gemini-ctl-mcp`、`gapp`、`gemini-app-mcp`）到 PATH，helper 在使用者的 Mac 上首次執行時編譯。`package.json` 為 `private: true`，不發佈到 npm。GitHub Actions 只負責 README 版本號，不跑測試；測試在本機以 `npm test` 執行。
 
-A local tool: `npm link` puts both commands on PATH and the helper compiles on the user's Mac on first run. The package is `private: true` and not published to npm. GitHub Actions only maintains the README version; tests run locally with `npm test`.
+A local tool: `npm link` puts the four commands on PATH and the helper compiles on the user's Mac on first run. The package is `private: true` and not published to npm. GitHub Actions only maintains the README version; tests run locally with `npm test`.
 
 ```mermaid
 flowchart LR
-    DEV["開發者 / Developer"] -->|"npm test"| T["node --test<br/>16 tests"]
+    DEV["開發者 / Developer"] -->|"npm test"| T["node --test<br/>29 tests"]
     DEV -->|"git push"| GH["GitHub 預設分支<br/>default branch"]
     GH --> RV["Actions: README version<br/>readme-ver.yml<br/>更新標題 ver N"]
     RV -->|"commit [skip ci]"| GH
@@ -383,3 +396,7 @@ timeline
 作者 / Author: Chase Tseng · https://chase5ws.com · GitHub @chase5ws
 
 授權 / License: All rights reserved / 保留所有權利。Gemini 為 Google 的商標；本專案與 Google 無關。/ Gemini is a Google trademark; this project is not affiliated with Google.
+
+## 授權 / License
+
+MIT，見 [LICENSE](LICENSE)。/ MIT, see [LICENSE](LICENSE).

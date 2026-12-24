@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createJobs, view } from "./gemini-jobs.mjs";
 
 const text = { type: "string" };
-export const INSTRUCTIONS = `在這台 Mac 的背景操作 Gemini App（石破天），不搶使用者的前景。
+export const INSTRUCTIONS = `在這台 Mac 的背景操作 Gemini Mac app，不搶使用者的前景。
 適合：網路搜尋、研究、長文件、看圖或看畫面、要 Neon 的第二意見。
 平行：gemini_run 帶 wait:false 多次，再用 gemini_result 逐一取回；最多 5 個同時跑。
 files 與 screen／window 會把內容傳給 Google：只分享任務需要的檔案，畫面只在使用者要求時分享，優先用 window。
