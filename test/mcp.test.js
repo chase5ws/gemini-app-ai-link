@@ -38,15 +38,15 @@ test("stdio 伺服器列出八個工具，status 走假 helper", async (t) => {
   assert.equal(JSON.parse(res.content[0].text).mode, "chat");
 });
 
-test("quota 預設與 allow_focus: false 都不碰 app", async (t) => {
+test("quota 預設與 allow_focus: false 只讀取視窗清單，不操作 app", async (t) => {
   const ops = [];
-  const call = await connect(t, { ctl: createCtl({ run: (req) => { ops.push(req.op); return {}; } }), lock: (fn) => fn() });
+  const call = await connect(t, { ctl: createCtl({ run: (req) => { ops.push(req.op); return { windows: [], screens: [{ x: 0, y: 0, w: 100, h: 100 }] }; } }), lock: (fn) => fn() });
   for (const args of [{}, { allow_focus: false }]) {
     const res = await call("quota", args);
     assert.equal(res.isError, true);
     assert.match(res.content[0].text, /allow_focus/);
   }
-  assert.deepEqual(ops, []);
+  assert.ok(ops.every((op) => op === "info"));
 });
 
 test("同時只允許一個操作", async (t) => {
