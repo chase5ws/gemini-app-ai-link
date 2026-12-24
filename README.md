@@ -128,6 +128,22 @@ sequenceDiagram
 
 ## 5. 資料模型與介面 / Data Model & Interfaces
 
+### `gapp` 與平行對話 / `gapp` and parallel chats
+
+給 AI 與腳本用的主要入口：一行跑完、最多 5 個對話平行、不搶前景。/ The main entry for agents: one-shot runs, up to five parallel chats, no focus stealing.
+
+| CLI | MCP（`gemini-app-mcp`，不需安裝套件 / no dependencies） | 作用 / Action |
+|---|---|---|
+| `gapp -p "…" [--model Neon] [--mode task] [--file 路徑] [--window App \| --screen main] [--chat 編號] [--no-wait] [--json]` | `gemini_run` | 跑一個對話 / Run a prompt |
+| `gapp result <編號>` | `gemini_result` | 取回覆 / Fetch a reply |
+| `gapp status`、`gapp list` | `gemini_status`、`gemini_list` | 狀態與最近的工作 / State and recent jobs |
+| `gapp delete <編號>…` | `gemini_delete` | 永久刪除自己開的對話 / Delete chats it created |
+
+- 附檔時 Gemini 會閃到前面約 0.1 秒，程式馬上還原前景。/ Attaching files flashes Gemini for about 0.1 s.
+- 檔案與截圖會傳給 Google；金鑰類檔名會擋，內容不檢查。/ Files and screenshots go to Google; secret-looking names are refused.
+- 使用說明給 AI 看的版本在 `skills/gemini-app/SKILL.md`。/ Agent guide: `skills/gemini-app/SKILL.md`.
+- **這個 repo 是正本。** CrewDeck（`2026_crewdeck`）的 `vendor/gemini-app-ai-link/` 是抓回去的副本：先改這裡並推上去，再到 CrewDeck 執行 `node scripts/repos.mjs pull gemini-app-ai-link`。/ This repo is the source of truth; CrewDeck vendors a copy.
+
 ### CLI 子命令 / CLI commands
 
 | 指令 / Command | 作用 / Action |

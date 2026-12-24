@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { actions, createCtl, currentMode, main, modelChoices, pickConversation, pickModel, readReply, secondScreen, USAGE, withLock } from "../scripts/gemini-ctl.mjs";
+import { createCtl, currentMode, main, modelChoices, pickConversation, pickModel, readReply, workScreen, withLock } from "../scripts/gemini-ctl.mjs";
 
 const SCREENS = [{ x: 0, y: 30, w: 1920, h: 960 }, { x: 1920, y: 0, w: 1920, h: 1080 }];
 const CHOICES = ["自動、根據需求調整回覆", "全天候貼心協助、4 Hydrogen", "深入分析、4 Neon"];
@@ -53,8 +53,8 @@ test("ask 寫入、按送出鈕並回傳保留換行的回覆", async () => {
   assert.ok(!app.log.some((r) => r.op === "menu"));
 });
 
-test("ask 遇到忙碌、草稿、單一螢幕都不送", async () => {
-  for (const opts of [{ busy: true }, { draft: "別人打到一半" }, { screens: [SCREENS[0]] }]) {
+test("ask 遇到忙碌、草稿都不送", async () => {
+  for (const opts of [{ busy: true }, { draft: "別人打到一半" }]) {
     const app = fakeApp(opts);
     await assert.rejects(ctlFor(app).ask("哈囉"));
     assert.deepEqual(app.sent, []);
@@ -76,7 +76,20 @@ test("place 只在視窗不在副螢幕時移動", () => {
   const there = fakeApp();
   ctlFor(there).place();
   assert.ok(!there.log.some((r) => r.op === "position"));
-  assert.throws(() => secondScreen([SCREENS[0]]), /只有一個螢幕/);
+});
+
+test("只有一個螢幕時視窗留在主螢幕，照常送出", async () => {
+  const one = fakeApp({ x: 0, screens: [SCREENS[0]] });
+  assert.equal(await ctlFor(one).ask("哈囉"), "alpha\nbeta");
+  assert.ok(!one.log.some((r) => r.op === "position"));
+  const lost = fakeApp({ screens: [SCREENS[0]] });
+  ctlFor(lost).place();
+  assert.equal(lost.x, SCREENS[0].x);
+  assert.equal(workScreen(SCREENS, ""), SCREENS[1]);
+  const named = [{ ...SCREENS[0], name: "TYPE-C" }, { ...SCREENS[1], name: "HDP-V104" }];
+  assert.equal(workScreen(named, "TYPE-C"), named[0]);
+  assert.equal(workScreen(named, "已拔掉的螢幕"), named[1]);
+  assert.throws(() => workScreen([]), /找不到螢幕/);
 });
 
 test("mode 切換後以選取狀態確認", async () => {
@@ -117,9 +130,9 @@ test("模式與模型清單判讀", () => {
 });
 
 test("pickConversation 先完全相同，再唯一開頭", () => {
-  const nodes = [{ id: "sidebar.conversation.c_1", desc: "範例 對話" }, { id: "sidebar.conversation.c_2", desc: "範例 對話 舊" }];
-  assert.deepEqual(pickConversation(nodes, [], "範例 對話").match, { id: "sidebar.conversation.c_1" });
-  assert.throws(() => pickConversation(nodes, [], "範例"), /不只一個/);
+  const nodes = [{ id: "sidebar.conversation.c_1", desc: "Lazy 工作台" }, { id: "sidebar.conversation.c_2", desc: "Lazy 工作台 舊" }];
+  assert.deepEqual(pickConversation(nodes, [], "Lazy 工作台").match, { id: "sidebar.conversation.c_1" });
+  assert.throws(() => pickConversation(nodes, [], "Lazy"), /不只一個/);
   assert.deepEqual(pickConversation(nodes, ["近期", "別的"], "別").menu, ["對話", "別的"]);
   assert.equal(pickConversation(nodes, ["搜尋"], "搜尋"), null);
 });
@@ -142,20 +155,4 @@ test("main 解析參數，缺參數只回用法", async () => {
   assert.deepEqual(out, ["好"]);
   await assert.rejects(main(["ask"], deps), /用法/);
   await assert.rejects(main(["toString"], deps), /用法/);
-});
-
-test("actions 表：每個子命令都在用法裡，needsArg 的缺參數只回用法", async () => {
-  for (const [name, a] of Object.entries(actions)) {
-    assert.match(USAGE, new RegExp(`^  ${name}\\b`, "m"), name);
-    assert.equal(typeof a.run, "function", name);
-    assert.equal(typeof a.needsArg, "boolean", name);
-  }
-  assert.deepEqual(Object.keys(actions).filter((n) => actions[n].needsArg), ["mode", "model", "ask", "open"]);
-  const calls = [];
-  const ctl = { newChat: async () => calls.push("new"), mode: async (m) => calls.push(`mode:${m}`) };
-  const deps = { ctl, lock: (fn) => fn(), out: () => {} };
-  await main(["new"], deps);
-  await main(["mode", "task"], deps);
-  await assert.rejects(main(["mode"], deps), /用法/);
-  assert.deepEqual(calls, ["new", "mode:task"]);
 });

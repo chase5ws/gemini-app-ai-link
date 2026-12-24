@@ -94,11 +94,11 @@ func find(_ m: [String: String]) -> AXUIElement {
     return e
 }
 
-func screens() -> [[String: Double]] {
+func screens() -> [[String: Any]] {
     let primary = NSScreen.screens.first?.frame.height ?? 0
     return NSScreen.screens.map { s in
         let v = s.visibleFrame
-        return ["x": v.origin.x, "y": primary - v.origin.y - v.height, "w": v.width, "h": v.height]
+        return ["x": v.origin.x, "y": primary - v.origin.y - v.height, "w": v.width, "h": v.height, "name": s.localizedName]
     }
 }
 
@@ -135,7 +135,9 @@ func press(_ e: AXUIElement) -> Never {
 
 switch op {
 case "info":
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
     emit(["front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
+          "locked": (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false,
           "screens": screens(), "windows": windows().map(windowInfo)])
 case "tree":
     var out: [[String: Any]] = []
@@ -169,6 +171,63 @@ case "menuList":
     let items = menuChildren(menuItem(req["path"] as? [String] ?? []))
     emit(["items": items.map { ["title": str($0, kAXTitleAttribute), "mark": str($0, "AXMenuItemMarkChar"),
                                 "enabled": attr($0, kAXEnabledAttribute) as? Bool ?? true] as [String: Any] }])
+case "reveal":
+    // 捲到看不見的列，元件一離開走訪就失效，按不到；先用捲軸把那一列捲進畫面
+    // 給 value 就直接把側欄捲到那個位置
+    let m = req["match"] as? [String: String] ?? [:]
+    func locate(_ e: AXUIElement, _ path: [AXUIElement]) -> [AXUIElement]? {
+        if matches(e, m) { return path }
+        if path.count > 60 { return nil }
+        for k in kids(e) { if let hit = locate(k, path + [e]) { return hit } }
+        return nil
+    }
+    guard let path = locate(mainWindow(), []) else { die("not_found", "no element matches \(m)") }
+    guard let rowAt = path.lastIndex(where: { str($0, kAXRoleAttribute) == "AXRow" }), rowAt > 0,
+          let area = path[..<rowAt].last(where: { str($0, kAXRoleAttribute) == "AXScrollArea" }),
+          let bar = attr(area, kAXVerticalScrollBarAttribute)
+    else { die("not_found", "element is not in a scrolling list") }
+    let row = path[rowAt], list = path[rowAt - 1]
+    let rows = kids(list).filter { str($0, kAXRoleAttribute) == "AXRow" }
+    let top = rows.first.map { point($0).y } ?? 0
+    let bottom = rows.last.map { point($0).y + size($0).height } ?? 0
+    let seen = size(area).height, room = bottom - top - seen
+    let value = req["value"] as? Double ?? (room > 0 ? min(1, max(0, (point(row).y - top - seen / 2) / room)) : 0)
+    let was = Double(str(bar as! AXUIElement, kAXValueAttribute)) ?? 0
+    let r = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, value as CFNumber)
+    if r != .success { die("set_failed", "set scroll error \(r.rawValue)") }
+    emit(["ok": true, "value": value, "was": was])
+case "attach":
+    // Gemini 收到檔案會自己跳到前景，所以盯著它，一跳就把原本的 App 還回去
+    let files = (req["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }
+    guard !files.isEmpty, files.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }), let bundleURL = app.bundleURL
+    else { die("bad_request", "files must exist") }
+    let previous = NSWorkspace.shared.frontmostApplication
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = false
+    config.addsToRecentItems = false
+    var failure: String?
+    NSWorkspace.shared.open(files, withApplicationAt: bundleURL, configuration: config) { _, e in failure = e?.localizedDescription }
+    let start = Date()
+    var stolen: Date?
+    var restored = true
+    if previous?.processIdentifier != app.processIdentifier {
+        while Date().timeIntervalSince(start) < 2.5 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if front == app.processIdentifier {
+                stolen = stolen ?? Date()
+                restored = false
+                previous?.activate(options: [])
+            } else if stolen != nil { restored = true; break }
+        }
+    } else { RunLoop.current.run(until: Date().addingTimeInterval(1)) }
+    if let failure { die("attach_failed", failure) }
+    emit(["ok": true, "restored": restored, "flashMs": stolen.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0])
+case "screenWindows":
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    emit(["windows": list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }.map {
+        ["id": $0[kCGWindowNumber as String] ?? 0, "app": $0[kCGWindowOwnerName as String] ?? "", "title": $0[kCGWindowName as String] ?? ""] as [String: Any]
+    }])
 default:
     die("bad_request", "unknown op \(op)")
 }
