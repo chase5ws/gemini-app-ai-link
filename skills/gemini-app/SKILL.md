@@ -1,6 +1,6 @@
 ---
 name: gemini-app
-description: 在這台 Mac 的背景操作 Gemini Mac app：指定 Neon 等模型、對話或任務模式、平行多個對話、分享本機檔案或畫面。需要網路研究、長文件、看圖看畫面或第二意見時使用。
+description: 在這台 Mac 的背景操作 Gemini App（gemini-app）：指定 Neon 等模型、對話或任務模式、平行多個對話、分享本機檔案或畫面。需要網路研究、長文件、看圖看畫面或第二意見時使用。
 ---
 
 # gemini-app
