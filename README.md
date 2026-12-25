@@ -4,7 +4,7 @@
 
 gemini-ctl：用命令列與 MCP 在背景操作 Gemini Mac app · gemini-ctl: control the Gemini Mac app from the command line and over MCP
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=nodedotjs&logoColor=white) ![Swift](https://img.shields.io/badge/Swift-AXUIElement-F05138?logo=swift&logoColor=white) ![MCP](https://img.shields.io/badge/MCP-SDK%201.32-000000) ![macOS](https://img.shields.io/badge/deploy-macOS%20npm%20link-999999?logo=apple&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=nodedotjs&logoColor=white) ![Platform](https://img.shields.io/badge/platform-macOS-555555) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 技術簡報（完整技術圖）/ Tech slides (full diagrams): https://chase5ws.com/os/slides/gemini-app-ai-link/ · 技術文件 / Technical reference: [docs/TECHNICAL.md](docs/TECHNICAL.md) · 作者網站 / Author: https://chase5ws.com
 
