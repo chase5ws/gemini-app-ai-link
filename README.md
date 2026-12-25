@@ -118,7 +118,7 @@ flowchart LR
 
 ## 6. 決策樹 / Decision Tree
 
-每做一個決策就在這棵樹加一個節點：實線是採用的做法，虛線是放棄的做法。 / Every decision adds a node here: solid lines are what was chosen, dashed lines what was dropped.
+只收錄有留下原因的決策；每做一個決策就在這棵樹加一個節點：實線是採用的做法，虛線是放棄的做法。 / Only decisions with a recorded reason are listed. Every decision adds a node here: solid lines are what was chosen, dashed lines what was dropped.
 
 ```mermaid
 flowchart TD
@@ -134,12 +134,9 @@ flowchart TD
     D4 -.->|"放棄 dropped"| X4["代按「允許」<br/>Clicking Allow prompts"]
     A4 --> D5{"2026-12-11 兩個操作同時來？<br/>Two operations at once?"}
     D5 -->|"採用 chosen"| A5["共用鎖檔，第二個直接失敗<br/>Shared lock, second one fails"]
-    D5 -.->|"放棄 dropped"| X5["排隊<br/>Queueing"]
     A5 --> D6{"2026-12-11 helper 怎麼發？<br/>How to ship the helper?"}
     D6 -->|"採用 chosen"| A6["首次執行時編譯<br/>Compile on first run"]
     D6 -.->|"放棄 dropped"| X6["提交二進位檔<br/>Committed binary"]
-    A6 --> D7{"2026-12-24 給 AI 的入口？<br/>Entry point for agents?"}
-    D7 -->|"採用 chosen"| A7["gapp 與平行對話<br/>gapp and parallel chats"]
 ```
 
 | 日期 / Date | 決策 / Decision | 原因 / Why |
@@ -150,7 +147,6 @@ flowchart TD
 | 2026-12-11 | 搶前景的動作預設不做；不代按「允許」 / Focus-stealing actions are opt-in; never click Allow | Commit 需求：要明確參數、不代按允許 / Required by the brief |
 | 2026-12-11 | CLI 與 MCP 共用鎖檔，第二個操作直接失敗 / One shared lock; a second operation fails | Commit 需求：同時只允許一個操作 / The brief required one operation at a time |
 | 2026-12-11 | helper 不提交二進位檔，首次執行時編譯並快取 / No committed binary; compiled on first run and cached | 原始碼改了才重編 / Rebuilds only when the source changes |
-| 2026-12-24 | 加入 `gapp` 與平行對話、檔案與畫面分享、刪除對話（`18382ca`） / Add `gapp`, parallel chats, file and screen sharing, delete | Commit 只記錄改動 / Only the change is recorded |
 | 2026-12-24 | 加 MIT 授權，準備公開分享（`fc38d04`） / Add the MIT licence for public sharing | 準備公開分享 / Preparing to share publicly |
 
 ## 7. 作者與授權 / Author & License
