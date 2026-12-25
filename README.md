@@ -1,4 +1,4 @@
-# Gemini App AI Link · ver 18
+# Gemini App AI Link · ver 19
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.png"><img src="assets/brand/logo.png" width="128" alt="Gemini App AI Link logo"></picture></p>
 
