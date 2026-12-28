@@ -125,28 +125,11 @@ flowchart TD
     G(["目標：在背景操作 Gemini Mac app<br/>Goal: drive the Gemini Mac app in the background"]) --> D1{"2026-12-11 怎麼操作 app？<br/>How to drive the app?"}
     D1 -->|"採用 chosen"| A1["輔助使用 API 操作元素<br/>Element-level Accessibility API"]
     D1 -.->|"放棄 dropped"| X1["滑鼠座標、全域按鍵<br/>Coordinates, global keys"]
-    A1 --> D2{"2026-12-11 放在哪裡？<br/>Where does it live?"}
-    D2 -->|"採用 chosen"| A2["抽成獨立專案<br/>Standalone package"]
-    A2 --> D3{"2026-12-11 MCP 怎麼做？<br/>How to build MCP?"}
-    D3 -->|"採用 chosen"| A3["官方 SDK 加 zod 驗證<br/>Official SDK with zod"]
-    A3 --> D4{"2026-12-11 會搶前景的動作？<br/>Focus-stealing actions?"}
-    D4 -->|"採用 chosen"| A4["要明確允許才做<br/>Opt-in only"]
-    D4 -.->|"放棄 dropped"| X4["代按「允許」<br/>Clicking Allow prompts"]
-    A4 --> D5{"2026-12-11 兩個操作同時來？<br/>Two operations at once?"}
-    D5 -->|"採用 chosen"| A5["共用鎖檔，第二個直接失敗<br/>Shared lock, second one fails"]
-    A5 --> D6{"2026-12-11 helper 怎麼發？<br/>How to ship the helper?"}
-    D6 -->|"採用 chosen"| A6["首次執行時編譯<br/>Compile on first run"]
-    D6 -.->|"放棄 dropped"| X6["提交二進位檔<br/>Committed binary"]
 ```
 
 | 日期 / Date | 決策 / Decision | 原因 / Why |
 |---|---|---|
 | 2026-12-11 | 用輔助使用 API 操作元素，不用座標或全域按鍵 / Accessibility API instead of coordinates or global keys | 座標與全域按鍵會搶走游標與鍵盤，視窗一動就失效 / They steal input and break when windows move |
-| 2026-12-11 | 從原 repo 抽成獨立專案（`5923a13`） / Extracted into a standalone package | Commit 需求：做成獨立專案 / Stated in the commit brief |
-| 2026-12-11 | MCP 用官方 SDK，參數以 zod 驗證 / Official MCP SDK with zod schemas | Commit 需求指定官方 SDK / Specified in the brief |
-| 2026-12-11 | 搶前景的動作預設不做；不代按「允許」 / Focus-stealing actions are opt-in; never click Allow | Commit 需求：要明確參數、不代按允許 / Required by the brief |
-| 2026-12-11 | CLI 與 MCP 共用鎖檔，第二個操作直接失敗 / One shared lock; a second operation fails | Commit 需求：同時只允許一個操作 / The brief required one operation at a time |
-| 2026-12-11 | helper 不提交二進位檔，首次執行時編譯並快取 / No committed binary; compiled on first run and cached | 原始碼改了才重編 / Rebuilds only when the source changes |
 | 2026-12-24 | 加 MIT 授權，準備公開分享（`fc38d04`） / Add the MIT licence for public sharing | 準備公開分享 / Preparing to share publicly |
 
 ## 7. 作者與授權 / Author & License
