@@ -156,3 +156,19 @@ test("main 解析參數，缺參數只回用法", async () => {
   await assert.rejects(main(["ask"], deps), /用法/);
   await assert.rejects(main(["toString"], deps), /用法/);
 });
+
+test("回覆裡的資料表與程式碼各有自己的複製鈕：照樣讀到整則回覆", async () => {
+  const { readReply } = await import("../scripts/gemini-ctl.mjs");
+  const nodes = [
+    { d: 9, role: "AXHeading", desc: "比較一下" },
+    { d: 9, role: "AXGroup" },
+    { d: 10, role: "AXTextArea", value: "首選是甲" },
+    { d: 10, role: "AXButton", id: "copy-button", desc: "複製資料表" },
+    { d: 10, role: "AXButton", id: "copy-button", desc: "複製程式碼" },
+    { d: 10, role: "AXTextArea", value: "步驟如下" },
+    { d: 9, role: "AXGroup" },
+    { d: 10, role: "AXButton", id: "thumb-up-unselected", desc: "答得好" },
+    { d: 10, role: "AXButton", id: "copy-button", desc: "複製回覆" },
+  ];
+  assert.equal(readReply(nodes, "比較一下"), "首選是甲\n步驟如下");
+});

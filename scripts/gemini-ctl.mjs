@@ -110,8 +110,8 @@ export function pickModel(choices, name) {
   return hit.length === 1 ? hit[0][0] : null;
 }
 
-const TABLE_COPY = /table|表格/i;
-const isReplyCopy = (n) => n.id === "copy-button" && !TABLE_COPY.test(n.desc || "");
+const PART_COPY = /table|表格|資料表|code|程式碼/i;
+const isReplyCopy = (n) => n.id === "copy-button" && !PART_COPY.test(n.desc || "");
 const BLANK = /^[\s\uFFFC]*$/;
 
 const squash = (t) => String(t || "").replace(/\s+/g, "");
